@@ -109,6 +109,45 @@ With `DRY_RUN=false` and `image_1920` in `FARMER_DEDUP_REQUIRED_UPDATE_FIELDS`,
 `FARMER_DEDUP_ODOO_FILESTORE_DIR` must be an existing, writable directory, or the
 service will not start: without it photos are never saved.
 
+## Gen 2 registry retries
+
+Retries the Gen 2 farmers the registry could not verify with Fayda
+(`fayda_validated` is not true). Records with `BAD_FORMAT` are not retried.
+
+| Farmer | How the result is written |
+|---|---|
+| Pending intake | Directly in the registry database, in `g2p_intake_form_farmers` |
+| Approved farmer | Change request through the partner API |
+
+Set `FARMER_DEDUP_GEN2_DB_DATASOURCE` to the registry database. The account
+needs `UPDATE` on `g2p_intake_form_farmers`. Approved farmers also need the
+partner API settings; see [the contract](docs/GEN2_PARTNER_API_CONTRACT.md).
+
+Run once from the command line:
+
+```bash
+python -m openg2p_farmer_profile_dedup.gen2 --limit 20 --report report.csv           # dry run
+python -m openg2p_farmer_profile_dedup.gen2 --limit 20 --report report.csv --write   # write
+```
+
+A dry run changes nothing, but it still sends the farmers' IDs to the configured
+NIDP URL. The report masks ID numbers, keeping the last four digits.
+
+To run it inside the service, set `FARMER_DEDUP_GEN2_BACKGROUND_ENABLED=true`.
+The background worker always writes. Without partner API settings it retries
+pending farmers only.
+
+Each farmer and ID is retried at most `FARMER_DEDUP_GEN2_MAX_ATTEMPTS` times,
+`FARMER_DEDUP_GEN2_RETRY_WAIT_HOURS` apart. Attempts are recorded in the
+`gen2_fayda_retry` table of the service database. A Fayda photo for a pending
+farmer is not written by this service; it is recorded there as `photo_owed`.
+
+Change requests wait for staff unless `FARMER_DEDUP_GEN2_AUTO_APPROVE=true`,
+which needs an approver rule for this service's account on every approval stage
+in the registry.
+
+All settings are listed in `.env.example`.
+
 ## Internal Mock NIDP
 
 For local testing, the service can expose its own mock NIDP endpoint:
